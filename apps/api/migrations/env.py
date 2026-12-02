@@ -6,7 +6,7 @@ from app.config import settings
 config=context.config
 target_metadata=Base.metadata
 def offline():
-    context.configure(url=settings.database_url.replace("+asyncpg",""),target_metadata=target_metadata,literal_binds=True)
+    context.configure(url=settings.database_url.replace("+asyncpg","").replace("+aiosqlite",""),target_metadata=target_metadata,literal_binds=True)
     with context.begin_transaction(): context.run_migrations()
 def sync_migrations(connection):
     context.configure(connection=connection,target_metadata=target_metadata)
