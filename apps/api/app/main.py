@@ -84,9 +84,10 @@ async def render_episode_preview(episode_id:UUID,db:AsyncSession=Depends(get_db)
     with tempfile.TemporaryDirectory() as folder:
         output=str(Path(folder)/"preview.mp4")
         await render_preview(output,duration=8.0,fps=24)
+        digest=sha256_file(output)
         uri=store_file(output,f"episodes/{episode_id}/renders/preview.mp4","video/mp4")
     project=await db.get(Project,episode.project_id)
-    asset=Asset(project_id=project.id,kind="video",name=f"{episode.title} - preview",storage_uri=uri,metadata_json={"duration_seconds":8,"fps":24,"render":"godot+ffmpeg","preview_only":True,"sha256":sha256_file(output)})
+    asset=Asset(project_id=project.id,kind="video",name=f"{episode.title} - preview",storage_uri=uri,metadata_json={"duration_seconds":8,"fps":24,"render":"godot+ffmpeg","preview_only":True,"sha256":digest,"episode_id":str(episode_id)})
     db.add(asset); episode.status="preview_rendered"; await db.commit()
     return {"asset_id":str(asset.id),"storage_uri":uri,"status":episode.status}
 
@@ -100,7 +101,7 @@ async def review_episode(episode_id:UUID,data:ReviewCreate,db:AsyncSession=Depen
     if not episode: raise HTTPException(404,"Episódio não encontrado")
     result=evaluate_review(data.checks,data.rights_evidence,data.reviewer)
     video_assets=(await db.execute(select(Asset).where(Asset.project_id==episode.project_id,Asset.kind=="video"))).scalars().all()
-    final_asset=next((asset for asset in video_assets if asset.metadata_json.get("preview_only") is False and asset.metadata_json.get("sha256")),None)
+    final_asset=next((asset for asset in video_assets if asset.metadata_json.get("episode_id")==str(episode_id) and asset.metadata_json.get("preview_only") is False and asset.metadata_json.get("sha256")),None)
     if not final_asset:
         result["passed"]=False
         result["missing"].append("final_render_asset")
