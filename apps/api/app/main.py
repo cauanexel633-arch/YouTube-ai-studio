@@ -95,12 +95,13 @@ async def render_episode_preview(episode_id:UUID,db:AsyncSession=Depends(get_db)
 async def register_final_render(episode_id:UUID,file:UploadFile=File(...),duration_seconds:float=Form(...),x_studio_admin_token:str|None=Header(default=None),db:AsyncSession=Depends(get_db)):
     if not settings.app_secret or x_studio_admin_token!=settings.app_secret: raise HTTPException(401,"Admin token inválido")
     if not file.content_type or not file.content_type.startswith("video/"): raise HTTPException(400,"Envie um arquivo de vídeo")
-    if duration_seconds < 60: raise HTTPException(400,"Render final precisa ter pelo menos 60 segundos.")
     episode=await db.get(Episode,episode_id)
     if not episode: raise HTTPException(404,"Episódio não encontrado")
+    expected=episode.target_minutes*60
+    if duration_seconds < expected-60 or duration_seconds > expected+60: raise HTTPException(400,"Duração do render precisa corresponder à duração do episódio (tolerância de 60 segundos).")
     project=await db.get(Project,episode.project_id)
     with tempfile.TemporaryDirectory() as folder:
-        output=str(Path(folder)/(file.filename or "final.mp4"))
+        output=str(Path(folder)/Path(file.filename or "final.mp4").name)
         size=0
         with open(output,"wb") as target:
             while chunk:=await file.read(1024*1024):
