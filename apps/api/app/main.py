@@ -1,21 +1,33 @@
+import tempfile, os
+from pathlib import Path
 from uuid import UUID
+from datetime import datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from .config import settings
 from .db import get_db
-from .models import Project, Episode, Job
-from .schemas import ProjectCreate, EpisodeCreate
+from .models import Project, Episode, Job, Asset, Character, EpisodeReview, YouTubeChannel
+from .schemas import ProjectCreate, EpisodeCreate, CharacterCreate, SpeechRequest, ReviewCreate, PublishRequest
 from .ai import generate_script
 from .youtube import router as youtube_router
+from .services.quality import evaluate_review
+from .services.storage import store_file
+from .providers.tts import synthesize_piper
+from .providers.render import render_preview
+from .providers.comfyui import queue_workflow
 
-app=FastAPI(title="YouTube AI Studio API",version="0.1.0")
+app=FastAPI(title="YouTube AI Studio API",version="0.2.0")
 app.add_middleware(CORSMiddleware,allow_origins=settings.origins,allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
 app.include_router(youtube_router)
 
 @app.get("/health")
-async def health(): return {"status":"ok","service":"youtube-ai-studio-api"}
+async def health(): return {"status":"ok","service":"youtube-ai-studio-api","database_mode":"configured"}
+
+@app.get("/api/studio/capabilities")
+async def capabilities():
+    return {"script_ai":bool(settings.openrouter_api_key),"comfyui":bool(settings.comfyui_url),"tts":bool(settings.piper_model),"render":True,"youtube":bool(settings.google_client_id and settings.google_client_secret),"storage":"s3" if settings.s3_bucket else "local","publication_requires_review":True}
 
 @app.post("/api/projects",status_code=201)
 async def create_project(data:ProjectCreate,db:AsyncSession=Depends(get_db)):
@@ -26,6 +38,17 @@ async def create_project(data:ProjectCreate,db:AsyncSession=Depends(get_db)):
 async def list_projects(db:AsyncSession=Depends(get_db)):
     rows=(await db.execute(select(Project).order_by(Project.created_at.desc()))).scalars().all()
     return [{"id":str(p.id),"name":p.name,"style":p.style,"target_age":p.target_age} for p in rows]
+
+@app.post("/api/characters",status_code=201)
+async def create_character(data:CharacterCreate,db:AsyncSession=Depends(get_db)):
+    if not await db.get(Project,data.project_id): raise HTTPException(404,"Projeto não encontrado")
+    item=Character(**data.model_dump()); db.add(item); await db.commit(); await db.refresh(item)
+    return {"id":str(item.id),"name":item.name,"rights_status":item.rights_status}
+
+@app.get("/api/projects/{project_id}/characters")
+async def list_characters(project_id:UUID,db:AsyncSession=Depends(get_db)):
+    rows=(await db.execute(select(Character).where(Character.project_id==project_id))).scalars().all()
+    return [{"id":str(c.id),"name":c.name,"description":c.description,"rig":c.rig_json,"rights_status":c.rights_status} for c in rows]
 
 @app.post("/api/episodes",status_code=201)
 async def create_episode(data:EpisodeCreate,db:AsyncSession=Depends(get_db)):
@@ -40,6 +63,65 @@ async def create_script(episode_id:UUID,age_band:str="all_children",db:AsyncSess
     script=await generate_script(episode.title,episode.premise,episode.target_minutes,age_band)
     episode.script=script; episode.status="script_ready"; await db.commit()
     return {"episode_id":str(episode.id),"status":episode.status,"script":script}
+
+@app.post("/api/episodes/{episode_id}/synthesize")
+async def synthesize_episode(episode_id:UUID,data:SpeechRequest,db:AsyncSession=Depends(get_db)):
+    episode=await db.get(Episode,episode_id)
+    if not episode: raise HTTPException(404,"Episódio não encontrado")
+    with tempfile.TemporaryDirectory() as folder:
+        audio_path=str(Path(folder)/"dialogue.wav")
+        speech=await synthesize_piper(data.text,audio_path)
+        uri=store_file(audio_path,f"episodes/{episode_id}/audio/dialogue.wav","audio/wav")
+    project=await db.get(Project,episode.project_id)
+    asset=Asset(project_id=project.id,kind="audio",name=f"{episode.title} - dublagem",storage_uri=uri,metadata_json={"text":data.text,"visemes":speech["visemes"],"lip_sync_quality":speech["lip_sync_quality"]})
+    db.add(asset); await db.commit()
+    return {"asset_id":str(asset.id),"storage_uri":uri,"visemes":speech["visemes"],"lip_sync_quality":speech["lip_sync_quality"]}
+
+@app.post("/api/episodes/{episode_id}/render-preview")
+async def render_episode_preview(episode_id:UUID,db:AsyncSession=Depends(get_db)):
+    episode=await db.get(Episode,episode_id)
+    if not episode: raise HTTPException(404,"Episódio não encontrado")
+    with tempfile.TemporaryDirectory() as folder:
+        output=str(Path(folder)/"preview.mp4")
+        await render_preview(output,duration=8.0,fps=24)
+        uri=store_file(output,f"episodes/{episode_id}/renders/preview.mp4","video/mp4")
+    project=await db.get(Project,episode.project_id)
+    asset=Asset(project_id=project.id,kind="video",name=f"{episode.title} - preview",storage_uri=uri,metadata_json={"duration_seconds":8,"fps":24,"render":"godot+ffmpeg"})
+    db.add(asset); episode.status="preview_rendered"; await db.commit()
+    return {"asset_id":str(asset.id),"storage_uri":uri,"status":episode.status}
+
+@app.post("/api/assets/comfyui")
+async def generate_visual_asset(workflow:dict):
+    return await queue_workflow(workflow)
+
+@app.post("/api/episodes/{episode_id}/review")
+async def review_episode(episode_id:UUID,data:ReviewCreate,db:AsyncSession=Depends(get_db)):
+    episode=await db.get(Episode,episode_id)
+    if not episode: raise HTTPException(404,"Episódio não encontrado")
+    result=evaluate_review(data.checks,data.rights_evidence,data.reviewer)
+    review=(await db.execute(select(EpisodeReview).where(EpisodeReview.episode_id==episode_id))).scalar_one_or_none()
+    if review is None:
+        review=EpisodeReview(episode_id=episode_id,passed=result["passed"],checks=result["checks"],missing=result["missing"],rights_evidence=result["rights_evidence"],reviewer=result["reviewer"],approved_at=datetime.now(timezone.utc) if result["passed"] else None)
+        db.add(review)
+    else:
+        review.passed=result["passed"]; review.checks=result["checks"]; review.missing=result["missing"]; review.rights_evidence=result["rights_evidence"]; review.reviewer=result["reviewer"]; review.approved_at=datetime.now(timezone.utc) if result["passed"] else None
+    episode.status="approved" if result["passed"] else "needs_review"
+    await db.commit()
+    return {"episode_id":str(episode_id),**result,"status":episode.status}
+
+@app.post("/api/episodes/{episode_id}/publish")
+async def queue_publication(episode_id:UUID,data:PublishRequest,db:AsyncSession=Depends(get_db)):
+    episode=await db.get(Episode,episode_id)
+    if not episode: raise HTTPException(404,"Episódio não encontrado")
+    review=(await db.execute(select(EpisodeReview).where(EpisodeReview.episode_id==episode_id))).scalar_one_or_none()
+    if not review or not review.passed or review.checks.get("human_final_approval") is not True:
+        raise HTTPException(409,"Publicação bloqueada: auditoria completa e aprovação humana obrigatórias.")
+    if not data.confirm_publish: raise HTTPException(409,"Confirme explicitamente a publicação.")
+    channel=(await db.execute(select(YouTubeChannel))).scalars().first()
+    if not channel: raise HTTPException(503,"YouTube ainda não conectado. Configure OAuth quando desejar publicar.")
+    job=Job(episode_id=episode_id,kind="youtube_publish",payload={"channel_id":channel.channel_id,"privacy_status":"private","made_for_kids":episode.made_for_kids})
+    db.add(job); episode.status="publication_queued"; await db.commit()
+    return {"job_id":str(job.id),"status":"publication_queued","privacy_status":"private"}
 
 @app.get("/api/jobs")
 async def list_jobs(db:AsyncSession=Depends(get_db)):
