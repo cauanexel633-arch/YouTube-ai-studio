@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///../youtube_ai_studio.db"
     cors_origins: str = "http://localhost:3000"
     openrouter_api_key: str | None = None
-    openrouter_model: str = "openai/gpt-4o-mini"
+    openrouter_model: str = "openrouter/free"
     comfyui_url: str | None = None
     piper_binary: str = "piper"
     piper_model: str | None = None
