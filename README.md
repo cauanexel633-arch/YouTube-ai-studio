@@ -1,40 +1,49 @@
 # YouTube AI Studio
 
-Open-source-first studio for producing original 2D cartoon episodes for children, managing reusable animation assets, and publishing videos to YouTube.
+Open-source-first studio for original 2D cartoon episodes for children. The project favors reusable cut-out animation and CPU rendering so the pipeline does not require a GPU for every episode.
 
-## Product scope
+## Current implementation
 
-- 2D animation studio powered by a Godot project and reusable character/scene assets.
-- AI-assisted story, script, storyboard, character and background workflows.
-- Neon PostgreSQL as the source of truth for projects, episodes, assets and jobs.
-- Durable PostgreSQL-backed job queue (no mandatory Redis).
-- YouTube OAuth integration for uploads, scheduling metadata and Made for Kids audience declaration.
-- Quality, originality, child-safety and rights checks before publication.
+- FastAPI backend and Next.js dashboard.
+- Local SQLite for immediate development; switch to Neon PostgreSQL through `DATABASE_URL` when a Neon project exists.
+- OpenRouter script generation (API key remains server-side).
+- Godot 4 puppet preview with a procedural Skeleton2D/Bone2D rig, Idle/Wave motions and JSON rig export.
+- Piper CLI TTS adapter and an explicitly approximate text-timed viseme timeline.
+- ComfyUI API queue adapter for user-supplied workflows.
+- Godot headless frame-render + FFmpeg MP4 preview adapter.
+- Local filesystem storage with optional S3-compatible / Cloudflare R2 adapter.
+- Character library and episode review records.
+- YouTube OAuth/upload code is present but intentionally not configured yet. Upload is private-only and now checks the episode review record first.
 
-## Architecture
+## Quick start (local, free)
 
-- `apps/api`: Python 3.12, FastAPI, SQLAlchemy async, Alembic, Neon PostgreSQL.
-- `apps/web`: Next.js studio dashboard.
-- `engines/godot`: reusable 2D animation/rendering project.
-- `workers`: background production and publishing workers.
-- `packages/contracts`: shared API/data contracts.
-- Neon PostgreSQL stores metadata and job state; large media files belong in S3-compatible object storage, not in Postgres.
-- GPU generation is an optional provider capability. The platform must work in a low-cost mode using reusable 2D rigs, still artwork, camera moves and local/headless rendering.
+1. Copy `.env.example` to `.env`.
+2. Add an OpenRouter API key to `OPENROUTER_API_KEY`.
+3. From `apps/api`, install dependencies: `python -m venv .venv`, activate it, then `pip install -r requirements.txt`.
+4. From `apps/api`, run `alembic upgrade head`.
+5. From `apps/api`, run `uvicorn app.main:app --reload --port 8000`.
+6. From `apps/web`, run `npm install` then `npm run dev`.
+7. Open `engines/godot/project.godot` with Godot 4.4+ to use the puppet editor.
 
-## Quick start
+SQLite lets the app start before the owner creates a Neon account/project. When ready, replace `DATABASE_URL` with a Neon pooled connection string using `postgresql+asyncpg://` and rerun migrations.
 
-1. Copy `.env.example` to `.env` and configure Neon.
-2. Start the API with `docker compose up --build api`.
-3. Run database migrations: `docker compose run --rm api alembic upgrade head`.
-4. Start the web app from `apps/web` using `npm install && npm run dev`.
-5. Open `engines/godot/project.godot` with Godot 4.x to edit the 2D animation engine.
+## Optional media tools
 
-Never commit secrets. YouTube publishing requires a Google Cloud project, enabled YouTube Data API v3, OAuth consent configuration and user authorization.
+- **Piper**: install the Piper executable and download a voice model whose separate model/voice license permits your intended commercial use. Set `PIPER_BINARY` and `PIPER_MODEL`. The Piper software repository is MIT-licensed but archived; voice model licenses vary.
+- **ComfyUI**: run a ComfyUI instance and set `COMFYUI_URL`. Send a valid API-format workflow to `POST /api/assets/comfyui`. Generation requires a GPU or hosted inference endpoint; it is not assumed to be free.
+- **Godot + FFmpeg**: install both on the render worker and configure their binary paths. Preview rendering currently renders an 8-second puppet sample, not a complete 20–30 minute episode.
+- **Cloud storage**: local filesystem is the default. Configure S3-compatible variables for Cloudflare R2 or another provider when needed. Do not store video binaries in Neon.
 
-## Monetization and child-safety
+## Free-cloud reality
 
-The platform can prepare and upload videos, but cannot grant YouTube Partner Program approval or guarantee earnings. Content intended for children must be accurately marked as Made for Kids. Personalized ads and several engagement features are unavailable on Made for Kids content. Repetitive, mass-produced, confusing or low-value children's content can be ineligible for monetization. Each episode must have a distinct, coherent story and genuine entertainment or educational value.
+The application code is open source, but GPU inference and long video rendering are compute-heavy. Hugging Face Spaces free CPU is not a reliable persistent background render worker; Spaces can sleep and default disk is non-persistent. Cloudflare R2 currently has a limited free monthly allowance, not unlimited storage. Keep long-running render jobs on an always-available machine or a separately funded worker if reliability becomes important.
 
-## Current implementation status
+## Mandatory publication gate
 
-This repository starts as a foundation. Provider credentials, Neon project, object storage and YouTube OAuth must be configured by the owner. Cloud GPU availability and free quotas are not guaranteed.
+The review endpoint requires all of the following before an episode can be approved: story coherence, child-safety review, educational-content check, originality review, verified rights for visuals/music/voices, rights evidence and an identified human final approver. Uploads are private by default and reject episodes without a passed review. YouTube integration is deferred until OAuth is configured by the owner. Public scheduling and monetization are not enabled yet.
+
+No automated checker can guarantee copyright clearance, factual accuracy or YouTube monetization. Human review and proof of rights remain necessary.
+
+## Important limitations
+
+This is an incremental working foundation, not a finished production suite. The Godot editor is a basic puppet preview/editor, not a full drag-and-drop rigging and multi-track timeline application. Lip-sync currently estimates mouth shapes from text duration rather than aligning phonemes to actual audio. The ComfyUI adapter queues workflows but does not yet manage model installation or a full asset-generation library. The render preview is a short smoke-test scene. The production scheduler, long-form scene assembly, render farm and YouTube scheduling worker remain future work.
