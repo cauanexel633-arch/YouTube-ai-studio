@@ -2,7 +2,7 @@ import tempfile, os, shutil
 from pathlib import Path
 from uuid import UUID
 from datetime import datetime, timezone
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Header
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,6 +91,28 @@ async def render_episode_preview(episode_id:UUID,db:AsyncSession=Depends(get_db)
     db.add(asset); episode.status="preview_rendered"; await db.commit()
     return {"asset_id":str(asset.id),"storage_uri":uri,"status":episode.status}
 
+@app.post("/api/episodes/{episode_id}/assets/final-render",status_code=201)
+async def register_final_render(episode_id:UUID,file:UploadFile=File(...),duration_seconds:float=Form(...),x_studio_admin_token:str|None=Header(default=None),db:AsyncSession=Depends(get_db)):
+    if not settings.app_secret or x_studio_admin_token!=settings.app_secret: raise HTTPException(401,"Admin token inválido")
+    if not file.content_type or not file.content_type.startswith("video/"): raise HTTPException(400,"Envie um arquivo de vídeo")
+    if duration_seconds < 60: raise HTTPException(400,"Render final precisa ter pelo menos 60 segundos.")
+    episode=await db.get(Episode,episode_id)
+    if not episode: raise HTTPException(404,"Episódio não encontrado")
+    project=await db.get(Project,episode.project_id)
+    with tempfile.TemporaryDirectory() as folder:
+        output=str(Path(folder)/(file.filename or "final.mp4"))
+        size=0
+        with open(output,"wb") as target:
+            while chunk:=await file.read(1024*1024):
+                size+=len(chunk)
+                if size > 4*1024*1024*1024: raise HTTPException(413,"Arquivo excede o limite de 4 GB.")
+                target.write(chunk)
+        digest=sha256_file(output)
+        uri=store_file(output,f"episodes/{episode_id}/renders/final-{digest[:12]}.mp4",file.content_type)
+    asset=Asset(project_id=project.id,kind="video",name=f"{episode.title} - render final",storage_uri=uri,metadata_json={"episode_id":str(episode_id),"preview_only":False,"sha256":digest,"duration_seconds":duration_seconds,"content_type":file.content_type,"source_filename":file.filename})
+    db.add(asset); episode.status="final_render_ready"; await db.commit(); await db.refresh(asset)
+    return {"asset_id":str(asset.id),"storage_uri":uri,"sha256":digest,"duration_seconds":duration_seconds,"status":episode.status}
+
 @app.post("/api/assets/comfyui")
 async def generate_visual_asset(workflow:dict):
     return await queue_workflow(workflow)
@@ -131,7 +153,7 @@ async def queue_publication(episode_id:UUID,data:PublishRequest,db:AsyncSession=
         raise HTTPException(409,"Nenhum render final correspondente à auditoria foi encontrado. Preview não é publicável.")
     channel=(await db.execute(select(YouTubeChannel))).scalars().first()
     if not channel: raise HTTPException(503,"YouTube ainda não conectado. Configure OAuth quando desejar publicar.")
-    job=Job(episode_id=episode_id,kind="youtube_publish",payload={"channel_id":channel.channel_id,"privacy_status":"private","made_for_kids":episode.made_for_kids})
+    job=Job(episode_id=episode_id,kind="youtube_publish",payload={"channel_id":channel.channel_id,"asset_id":str(final_asset.id),"sha256":final_asset.metadata_json["sha256"],"privacy_status":"private","made_for_kids":episode.made_for_kids})
     db.add(job); episode.status="publication_queued"; await db.commit()
     return {"job_id":str(job.id),"status":"publication_queued","privacy_status":"private"}
 
