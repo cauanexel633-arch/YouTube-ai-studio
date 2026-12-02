@@ -13,7 +13,7 @@ from .schemas import ProjectCreate, EpisodeCreate, CharacterCreate, SpeechReques
 from .ai import generate_script
 from .youtube import router as youtube_router
 from .services.quality import evaluate_review
-from .services.storage import store_file
+from .services.storage import store_file, sha256_file
 from .providers.tts import synthesize_piper
 from .providers.render import render_preview
 from .providers.comfyui import queue_workflow
@@ -86,7 +86,7 @@ async def render_episode_preview(episode_id:UUID,db:AsyncSession=Depends(get_db)
         await render_preview(output,duration=8.0,fps=24)
         uri=store_file(output,f"episodes/{episode_id}/renders/preview.mp4","video/mp4")
     project=await db.get(Project,episode.project_id)
-    asset=Asset(project_id=project.id,kind="video",name=f"{episode.title} - preview",storage_uri=uri,metadata_json={"duration_seconds":8,"fps":24,"render":"godot+ffmpeg"})
+    asset=Asset(project_id=project.id,kind="video",name=f"{episode.title} - preview",storage_uri=uri,metadata_json={"duration_seconds":8,"fps":24,"render":"godot+ffmpeg","preview_only":True,"sha256":sha256_file(output)})
     db.add(asset); episode.status="preview_rendered"; await db.commit()
     return {"asset_id":str(asset.id),"storage_uri":uri,"status":episode.status}
 
@@ -99,6 +99,13 @@ async def review_episode(episode_id:UUID,data:ReviewCreate,db:AsyncSession=Depen
     episode=await db.get(Episode,episode_id)
     if not episode: raise HTTPException(404,"Episódio não encontrado")
     result=evaluate_review(data.checks,data.rights_evidence,data.reviewer)
+    video_assets=(await db.execute(select(Asset).where(Asset.project_id==episode.project_id,Asset.kind=="video"))).scalars().all()
+    final_asset=next((asset for asset in video_assets if asset.metadata_json.get("preview_only") is False and asset.metadata_json.get("sha256")),None)
+    if not final_asset:
+        result["passed"]=False
+        result["missing"].append("final_render_asset")
+    else:
+        result["checks"]["approved_render_sha256"]=final_asset.metadata_json["sha256"]
     review=(await db.execute(select(EpisodeReview).where(EpisodeReview.episode_id==episode_id))).scalar_one_or_none()
     if review is None:
         review=EpisodeReview(episode_id=episode_id,passed=result["passed"],checks=result["checks"],missing=result["missing"],rights_evidence=result["rights_evidence"],reviewer=result["reviewer"],approved_at=datetime.now(timezone.utc) if result["passed"] else None)
@@ -117,6 +124,10 @@ async def queue_publication(episode_id:UUID,data:PublishRequest,db:AsyncSession=
     if not review or not review.passed or review.checks.get("human_final_approval") is not True:
         raise HTTPException(409,"Publicação bloqueada: auditoria completa e aprovação humana obrigatórias.")
     if not data.confirm_publish: raise HTTPException(409,"Confirme explicitamente a publicação.")
+    video_assets=(await db.execute(select(Asset).where(Asset.project_id==episode.project_id,Asset.kind=="video"))).scalars().all()
+    final_asset=next((asset for asset in video_assets if asset.metadata_json.get("preview_only") is False and asset.metadata_json.get("sha256")),None)
+    if not final_asset or review.checks.get("approved_render_sha256")!=final_asset.metadata_json.get("sha256"):
+        raise HTTPException(409,"Nenhum render final correspondente à auditoria foi encontrado. Preview não é publicável.")
     channel=(await db.execute(select(YouTubeChannel))).scalars().first()
     if not channel: raise HTTPException(503,"YouTube ainda não conectado. Configure OAuth quando desejar publicar.")
     job=Job(episode_id=episode_id,kind="youtube_publish",payload={"channel_id":channel.channel_id,"privacy_status":"private","made_for_kids":episode.made_for_kids})
