@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: str | None = None
     google_redirect_uri: str = "http://localhost:8000/api/youtube/oauth/callback"
+    youtube_token_encryption_key: str | None = None
     @property
     def origins(self) -> list[str]:
         return [v.strip() for v in self.cors_origins.split(",") if v.strip()]
