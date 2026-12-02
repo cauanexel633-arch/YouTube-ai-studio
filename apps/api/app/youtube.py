@@ -56,7 +56,7 @@ async def upload(episode_id:UUID=Form(...),asset_id:UUID=Form(...),file:UploadFi
         asset=await db.get(Asset,asset_id)
         if not episode or not review or not review.passed or review.approved_at is None or review.checks.get("human_final_approval") is not True:
             raise HTTPException(409,"Upload bloqueado: aprovação humana, auditoria e evidências de direitos são obrigatórias.")
-        if not asset or asset.project_id!=episode.project_id or asset.kind!="video" or asset.metadata_json.get("preview_only") is not False:
+        if not asset or asset.project_id!=episode.project_id or asset.kind!="video" or asset.metadata_json.get("episode_id")!=str(episode_id) or asset.metadata_json.get("preview_only") is not False:
             raise HTTPException(409,"O arquivo precisa corresponder a um render final aprovado; previews não podem ser publicados.")
         if review.checks.get("approved_render_sha256")!=asset.metadata_json.get("sha256"):
             raise HTTPException(409,"O render final mudou depois da aprovação. Execute a auditoria novamente.")
