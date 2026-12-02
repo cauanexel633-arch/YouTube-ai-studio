@@ -1,4 +1,4 @@
-import os, tempfile
+import os, tempfile, hashlib
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile, File, Form, Header
 from cryptography.fernet import Fernet
@@ -9,7 +9,7 @@ from googleapiclient.http import MediaFileUpload
 from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
-from .models import YouTubeChannel, Episode, EpisodeReview
+from .models import YouTubeChannel, Episode, EpisodeReview, Asset
 router=APIRouter(prefix="/api/youtube",tags=["youtube"])
 SCOPES=["https://www.googleapis.com/auth/youtube.upload","https://www.googleapis.com/auth/youtube.readonly"]
 def _flow(state=None):
@@ -47,14 +47,19 @@ async def channels():
         rows=(await db.execute(select(YouTubeChannel))).scalars().all()
         return [{"id":str(x.id),"channel_id":x.channel_id,"title":x.channel_title} for x in rows]
 @router.post("/upload")
-async def upload(episode_id:UUID=Form(...),file:UploadFile=File(...),title:str=Form(...),description:str=Form(""),channel_id:str=Form(...),x_studio_admin_token:str|None=Header(default=None)):
+async def upload(episode_id:UUID=Form(...),asset_id:UUID=Form(...),file:UploadFile=File(...),title:str=Form(...),description:str=Form(""),channel_id:str=Form(...),x_studio_admin_token:str|None=Header(default=None)):
     if not settings.app_secret or x_studio_admin_token!=settings.app_secret: raise HTTPException(401,"Admin token inválido")
     if not file.content_type or not file.content_type.startswith("video/"): raise HTTPException(400,"Envie um arquivo de vídeo")
     async with SessionLocal() as db:
         episode=await db.get(Episode,episode_id)
         review=(await db.execute(select(EpisodeReview).where(EpisodeReview.episode_id==episode_id))).scalar_one_or_none()
+        asset=await db.get(Asset,asset_id)
         if not episode or not review or not review.passed or review.approved_at is None or review.checks.get("human_final_approval") is not True:
             raise HTTPException(409,"Upload bloqueado: aprovação humana, auditoria e evidências de direitos são obrigatórias.")
+        if not asset or asset.project_id!=episode.project_id or asset.kind!="video" or asset.metadata_json.get("preview_only") is not False:
+            raise HTTPException(409,"O arquivo precisa corresponder a um render final aprovado; previews não podem ser publicados.")
+        if review.checks.get("approved_render_sha256")!=asset.metadata_json.get("sha256"):
+            raise HTTPException(409,"O render final mudou depois da aprovação. Execute a auditoria novamente.")
         row=(await db.execute(select(YouTubeChannel).where(YouTubeChannel.channel_id==channel_id))).scalar_one_or_none()
         if row is None or not row.encrypted_refresh_token: raise HTTPException(404,"Canal não conectado")
         made_for_kids=episode.made_for_kids
@@ -62,9 +67,13 @@ async def upload(episode_id:UUID=Form(...),file:UploadFile=File(...),title:str=F
     creds=Credentials(None,refresh_token=refresh,token_uri="https://oauth2.googleapis.com/token",client_id=settings.google_client_id,client_secret=settings.google_client_secret,scopes=SCOPES)
     suffix=os.path.splitext(file.filename or "episode.mp4")[1] or ".mp4"; path=None
     try:
+        digest=hashlib.sha256()
         with tempfile.NamedTemporaryFile(delete=False,suffix=suffix) as tmp:
             path=tmp.name
-            while chunk:=await file.read(1024*1024): tmp.write(chunk)
+            while chunk:=await file.read(1024*1024):
+                digest.update(chunk); tmp.write(chunk)
+        if digest.hexdigest()!=asset.metadata_json.get("sha256"):
+            raise HTTPException(409,"O vídeo enviado não corresponde ao arquivo aprovado.")
         yt=build("youtube","v3",credentials=creds)
         body={"snippet":{"title":title[:100],"description":description[:5000]},"status":{"privacyStatus":"private","selfDeclaredMadeForKids":made_for_kids}}
         req=yt.videos().insert(part="snippet,status",body=body,media_body=MediaFileUpload(path,chunksize=8*1024*1024,resumable=True))
