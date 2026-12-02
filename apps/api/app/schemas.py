@@ -20,3 +20,6 @@ class ReviewCreate(BaseModel):
     checks: dict[str,bool]
     rights_evidence: list[str]=Field(default_factory=list)
     reviewer: str=Field(min_length=2,max_length=160)
+
+class PublishRequest(BaseModel):
+    confirm_publish: bool=False
