@@ -1,3 +1,4 @@
+from uuid import UUID
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
@@ -33,7 +34,7 @@ async def create_episode(data:EpisodeCreate,db:AsyncSession=Depends(get_db)):
     return {"id":str(episode.id),"status":episode.status}
 
 @app.post("/api/episodes/{episode_id}/generate-script")
-async def create_script(episode_id:str,age_band:str="all_children",db:AsyncSession=Depends(get_db)):
+async def create_script(episode_id:UUID,age_band:str="all_children",db:AsyncSession=Depends(get_db)):
     episode=await db.get(Episode,episode_id)
     if not episode: raise HTTPException(404,"Episódio não encontrado")
     script=await generate_script(episode.title,episode.premise,episode.target_minutes,age_band)
@@ -42,6 +43,5 @@ async def create_script(episode_id:str,age_band:str="all_children",db:AsyncSessi
 
 @app.get("/api/jobs")
 async def list_jobs(db:AsyncSession=Depends(get_db)):
-    from .models import Job
     rows=(await db.execute(select(Job).order_by(Job.created_at.desc()).limit(50))).scalars().all()
     return [{"id":str(j.id),"kind":j.kind,"status":j.status.value,"attempts":j.attempts,"error":j.error} for j in rows]
