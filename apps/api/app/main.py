@@ -1,4 +1,4 @@
-import tempfile, os
+import tempfile, os, shutil
 from pathlib import Path
 from uuid import UUID
 from datetime import datetime, timezone
@@ -23,11 +23,11 @@ app.add_middleware(CORSMiddleware,allow_origins=settings.origins,allow_credentia
 app.include_router(youtube_router)
 
 @app.get("/health")
-async def health(): return {"status":"ok","service":"youtube-ai-studio-api","database_mode":"configured"}
+async def health(): return {"status":"ok","service":"youtube-ai-studio-api","database_mode":"sqlite" if settings.database_url.startswith("sqlite") else "neon_postgres"}
 
 @app.get("/api/studio/capabilities")
 async def capabilities():
-    return {"script_ai":bool(settings.openrouter_api_key),"comfyui":bool(settings.comfyui_url),"tts":bool(settings.piper_model),"render":True,"youtube":bool(settings.google_client_id and settings.google_client_secret),"storage":"s3" if settings.s3_bucket else "local","publication_requires_review":True}
+    return {"script_ai":bool(settings.openrouter_api_key),"comfyui":bool(settings.comfyui_url),"tts":bool(settings.piper_model and shutil.which(settings.piper_binary)),"render":bool(shutil.which(settings.godot_binary) and shutil.which(settings.ffmpeg_binary)),"youtube":bool(settings.google_client_id and settings.google_client_secret),"storage":"s3" if settings.s3_bucket else "local","publication_requires_review":True}
 
 @app.post("/api/projects",status_code=201)
 async def create_project(data:ProjectCreate,db:AsyncSession=Depends(get_db)):
