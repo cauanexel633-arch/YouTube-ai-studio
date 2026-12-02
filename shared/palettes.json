@@ -1,0 +1,14 @@
+{
+  "presets": [
+    { "name": "manha-de-sol", "top": "#BDE7FF", "bottom": "#FFF6D6", "ground": "#A8E6A1", "accent": "#FFD166", "ink": "#1F2937" },
+    { "name": "tarde-de-praia", "top": "#8FD8F0", "bottom": "#FFE4B5", "ground": "#F9D48B", "accent": "#FF8A65", "ink": "#23313F" },
+    { "name": "floresta-magica", "top": "#D7F5E3", "bottom": "#B8E8C8", "ground": "#7CC68F", "accent": "#F28CB1", "ink": "#1B3A2A" },
+    { "name": "noite-estrelada", "top": "#C7D8FF", "bottom": "#EDE4FF", "ground": "#9FB8E8", "accent": "#FFE066", "ink": "#1E2A4A" },
+    { "name": "jardim-de-flores", "top": "#FDE7F3", "bottom": "#FFF8E7", "ground": "#B5E3A0", "accent": "#C084FC", "ink": "#3B2448" },
+    { "name": "neve-macia", "top": "#E6F4FF", "bottom": "#FFFFFF", "ground": "#D6ECFA", "accent": "#7FB8E8", "ink": "#1F3A52" }
+  ],
+  "rules": {
+    "minInkContrast": 4.5,
+    "decorTypes": ["sun", "cloud", "tree", "flower", "hill"]
+  }
+}

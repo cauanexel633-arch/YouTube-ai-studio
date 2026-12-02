@@ -1,40 +1,115 @@
 # YouTube AI Studio
 
-Open-source-first studio for producing original 2D cartoon episodes for children, managing reusable animation assets, and publishing videos to YouTube.
+Estúdio de desenhos 2D infantis **originais**. Um tema entra por uma IA conectada via **MCP** (ou pelo dashboard), os agentes montam o episódio inteiro, o worker renderiza um **MP4** e o sistema devolve dois links: **visualização** e **download**.
 
-## Product scope
+## Como funciona
 
-- 2D animation studio powered by a Godot project and reusable character/scene assets.
-- AI-assisted story, script, storyboard, character and background workflows.
-- Neon PostgreSQL as the source of truth for projects, episodes, assets and jobs.
-- Durable PostgreSQL-backed job queue (no mandatory Redis).
-- YouTube OAuth integration for uploads, scheduling metadata and Made for Kids audience declaration.
-- Quality, originality, child-safety and rights checks before publication.
+```
+IA (cliente MCP) ──► POST /api/mcp  (Bearer token)
+                        │
+                        ▼
+   pesquisador → diretor → produção → colorista → dublador (pt-BR) → revisor
+                        │                                    │
+                        ▼                                    ▼
+              Neon (episodes, agent_runs, jobs)      reprova? status needs_review
+                        │
+                        ▼
+        worker de renderização (Docker: resvg + ffmpeg)
+                        │  SKIP LOCKED na fila do Neon
+                        ▼
+     Vercel Blob (MP4) ──► /watch/{id}  e  /api/episodes/{id}/download
+```
 
-## Architecture
+| Peça | Onde roda | Tecnologia |
+|---|---|---|
+| Dashboard, API, MCP, agentes | Vercel | Next.js 15, TypeScript |
+| Banco (projetos, agentes, fila, personagens, skills, tokens) | Neon | PostgreSQL |
+| Renderização 2D + MP4 | Worker em Docker (fora da Vercel) | resvg (SVG → PNG) + ffmpeg (H.264) |
+| Armazenamento dos MP4 | Vercel Blob (store público) | `@vercel/blob` |
+| IA | Provedor gratuito | API compatível com OpenAI (Groq por padrão; Gemini ou OpenRouter) |
 
-- `apps/api`: Python 3.12, FastAPI, SQLAlchemy async, Alembic, Neon PostgreSQL.
-- `apps/web`: Next.js studio dashboard.
-- `engines/godot`: reusable 2D animation/rendering project.
-- `workers`: background production and publishing workers.
-- `packages/contracts`: shared API/data contracts.
-- Neon PostgreSQL stores metadata and job state; large media files belong in S3-compatible object storage, not in Postgres.
-- GPU generation is an optional provider capability. The platform must work in a low-cost mode using reusable 2D rigs, still artwork, camera moves and local/headless rendering.
+### Por que o worker fica fora da Vercel
 
-## Quick start
+Funções serverless da Vercel não trazem `ffmpeg` e têm limite de tempo. A renderização acontece num worker separado (Docker) que lê a mesma fila no Neon. Qualquer host de contêiner serve (Render, Fly.io, Railway, uma VM ou seu computador).
 
-1. Copy `.env.example` to `.env` and configure Neon.
-2. Start the API with `docker compose up --build api`.
-3. Run database migrations: `docker compose run --rm api alembic upgrade head`.
-4. Start the web app from `apps/web` using `npm install && npm run dev`.
-5. Open `engines/godot/project.godot` with Godot 4.x to edit the 2D animation engine.
+## Agentes
 
-Never commit secrets. YouTube publishing requires a Google Cloud project, enabled YouTube Data API v3, OAuth consent configuration and user authorization.
+| Agente | Papel | Fallback sem IA |
+|---|---|---|
+| Pesquisador | Ângulo educativo, fatos simples, temas a evitar | Ângulo genérico |
+| Diretor | Estrutura o episódio: cenas, personagens, skills, falas | Roteiro-modelo determinístico |
+| Produção | Normaliza durações e referências (sem IA) | — |
+| Colorista | Paleta de cada cena, validada por contraste WCAG | Paletas prontas |
+| Dublador | Falas em português do Brasil, curtas, no tom de cada personagem | Falas do diretor |
+| Revisor | Segurança infantil e originalidade (bloqueia obras protegidas) | Só regras fixas |
 
-## Monetization and child-safety
+Cada execução é registrada em `agent_runs`, com modo (`ai` ou `fallback`) e erro. Se a IA estiver indisponível, o sistema continua produzindo.
 
-The platform can prepare and upload videos, but cannot grant YouTube Partner Program approval or guarantee earnings. Content intended for children must be accurately marked as Made for Kids. Personalized ads and several engagement features are unavailable on Made for Kids content. Repetitive, mass-produced, confusing or low-value children's content can be ineligible for monetization. Each episode must have a distinct, coherent story and genuine entertainment or educational value.
+## Bancos de personagens e skills
 
-## Current implementation status
+- `shared/characters.json`: 6 personagens **originais** (Nuvi, Dóris, Tico, Lulu, Bento e Zuza), com forma, cores, acessório e personalidade. Tudo é desenhado por código.
+- `shared/skills.json`: 11 skills de animação (pular, balançar, girar, tremer, falar, caminhar, deslizar, aparecer, sumir, respirar, dar tchau).
+- `npm run db:migrate` sincroniza os dois bancos no Neon. Para acrescentar personagens ou skills, edite os JSON e rode a migração de novo.
 
-This repository starts as a foundation. Provider credentials, Neon project, object storage and YouTube OAuth must be configured by the owner. Cloud GPU availability and free quotas are not guaranteed.
+## Configurar (passo a passo)
+
+1. **Neon**: crie um projeto e copie a `DATABASE_URL` (com `sslmode=require`).
+2. **IA gratuita**: crie uma chave no provedor escolhido (ex.: Groq). Preencha `AI_API_KEY`. Para trocar de provedor, altere `AI_BASE_URL` e `AI_MODEL` (veja `.env.example`). Confira os modelos gratuitos atuais no site do provedor.
+3. **Vercel**: importe este repositório. Em *Settings → Environment Variables*, configure as variáveis de `.env.example`. Crie um **Blob store público** e copie o `BLOB_READ_WRITE_TOKEN`. Defina `PUBLIC_APP_URL` com a URL do deploy.
+4. **Migração**: localmente, com a `DATABASE_URL` no `.env`, rode:
+   ```bash
+   npm install
+   npm run db:migrate
+   ```
+5. **Token para sua IA**: `npm run db:token -- "minha-ia"`. O token aparece uma vez. Guarde-o.
+6. **Worker de renderização**: na raiz do repositório:
+   ```bash
+   docker build -f workers/render/Dockerfile -t yas-render .
+   docker run -d --restart=unless-stopped --env-file .env yas-render
+   ```
+   Ele consome a fila do Neon a cada 5 segundos. Para testar sem Docker (precisa de `ffmpeg` no sistema): `npm run render:local -- --episode workers/render/examples/plano-exemplo.json --out video.mp4`.
+
+## Conectar uma IA via MCP
+
+Endpoint: `https://SEU-APP.vercel.app/api/mcp` com o cabeçalho `Authorization: Bearer <token>`. Transporte: HTTP (JSON-RPC 2.0, MCP `2025-03-26`).
+
+Ferramentas expostas:
+
+| Ferramenta | Entrada | Resultado |
+|---|---|---|
+| `create_video` | `theme` (obrigatório), `duration_seconds` (20 a 180, padrão 60), `audience` (`3-6` ou `6-9`) | `episode_id`, `status`, `watch_url`, `download_url`, `agents`, `notes` |
+| `get_video_status` | `episode_id` | status atual e os mesmos links |
+| `list_characters` | — | banco de personagens |
+| `list_skills` | — | banco de skills |
+
+Exemplo de chamada:
+
+```json
+{ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+  "params": { "name": "create_video",
+              "arguments": { "theme": "por que as folhas mudam de cor no outono", "duration_seconds": 60 } } }
+```
+
+A resposta traz `watch_url` (visualização) e `download_url` (MP4). Enquanto o worker não termina, o `download_url` responde `409` com o status. Use `get_video_status` para acompanhar.
+
+Também há uma API REST com o mesmo token: `GET/POST /api/episodes`, `GET /api/episodes/{id}`. O endpoint público `GET /api/catalog` lista os bancos.
+
+## Desenvolvimento local
+
+```bash
+cp .env.example .env        # preencha DATABASE_URL e, se quiser, AI_API_KEY
+npm install
+npm run db:migrate
+npm run dev                 # http://localhost:3000
+npm run typecheck
+```
+
+## Limites e próximos passos
+
+- **Áudio**: os vídeos saem sem narração. A dublagem já gera o roteiro em pt-BR (legendas nas cenas). Narração (TTS) é o próximo passo, e pode usar um motor local como Piper, no worker.
+- **Publicação no YouTube**: ainda não implementada. Exige projeto no Google Cloud, YouTube Data API v3 e OAuth. Vídeos para crianças devem ser marcados como *Made for Kids*.
+- **Tempo de geração**: o pipeline de agentes usa a IA gratuita e pode levar alguns segundos por etapa. Em planos gratuitos da Vercel, o limite de execução é menor; por isso o `create_video` só monta o roteiro e a renderização é feita depois, no worker.
+- **Limites gratuitos**: provedores gratuitos têm cotas e limites de requisição. Sem IA, o fallback determinístico mantém o sistema funcionando.
+- **Monetização**: o sistema prepara e publica vídeos, mas não garante aprovação no YouTube Partner Program nem resultados financeiros. Conteúdo infantil precisa ser original, com história coerente e valor educativo.
+
+Nunca commite segredos. Use `.env` (ignorado pelo Git) ou as variáveis de ambiente da Vercel.

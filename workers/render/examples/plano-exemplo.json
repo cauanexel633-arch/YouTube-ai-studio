@@ -1,0 +1,78 @@
+{
+  "title": "A Nuvem que Queria Chover",
+  "synopsis": "Nuvi quer entender por que chove, e os amigos ajudam a descobrir.",
+  "lesson": "Curiosidade e cooperação",
+  "audience": "3-6",
+  "language": "pt-BR",
+  "durationSeconds": 12,
+  "scenes": [
+    {
+      "index": 0,
+      "title": "Nuvi acorda",
+      "durationSeconds": 4,
+      "location": "céu da manhã",
+      "background": { "top": "#BDE7FF", "bottom": "#FFF6D6", "ground": "#A8E6A1", "accent": "#FFD166", "ink": "#1F2937" },
+      "decor": [
+        { "type": "sun", "x": 85, "y": 18, "scale": 1 },
+        { "type": "hill", "x": 20, "y": 70, "scale": 1 },
+        { "type": "tree", "x": 70, "y": 62, "scale": 0.9 }
+      ],
+      "characters": [
+        { "characterId": "nuvi", "x": 30, "y": 48, "scale": 1, "facing": 1 },
+        { "characterId": "bento", "x": 72, "y": 66, "scale": 0.8, "facing": -1 }
+      ],
+      "beats": [
+        { "characterId": "nuvi", "skill": "pular-feliz", "start": 0.2, "duration": 1.6 },
+        { "characterId": "bento", "skill": "aparecer", "start": 0, "duration": 0.5 },
+        { "characterId": "bento", "skill": "dar-tchau", "start": 1.0, "duration": 1.5 }
+      ],
+      "dialogue": [
+        { "characterId": "nuvi", "start": 0.3, "duration": 2.5, "text": "Bom dia! Hoje quero entender por que a chuva cai." },
+        { "characterId": "bento", "start": 2.8, "duration": 1.0, "text": "Boa ideia, Nuvi!" }
+      ]
+    },
+    {
+      "index": 1,
+      "title": "Dóris chega",
+      "durationSeconds": 4,
+      "location": "jardim",
+      "background": { "top": "#D7F5E3", "bottom": "#B8E8C8", "ground": "#7CC68F", "accent": "#F28CB1", "ink": "#1B3A2A" },
+      "decor": [
+        { "type": "flower", "x": 15, "y": 72, "scale": 1 },
+        { "type": "cloud", "x": 60, "y": 20, "scale": 1 }
+      ],
+      "characters": [
+        { "characterId": "doris", "x": 20, "y": 66, "scale": 0.9, "facing": 1 },
+        { "characterId": "nuvi", "x": 60, "y": 45, "scale": 1, "facing": -1 }
+      ],
+      "beats": [
+        { "characterId": "doris", "skill": "caminhar", "start": 0.2, "duration": 2.4, "to": { "x": 40, "y": 66 } },
+        { "characterId": "nuvi", "skill": "balanco-suave", "start": 0, "duration": 3.5 }
+      ],
+      "dialogue": [
+        { "characterId": "doris", "start": 1.2, "duration": 2.4, "text": "Devagar e sempre, a chuva vem da água que sobe do chão." }
+      ]
+    },
+    {
+      "index": 2,
+      "title": "Tico se assusta",
+      "durationSeconds": 4,
+      "location": "praia",
+      "background": { "top": "#8FD8F0", "bottom": "#FFE4B5", "ground": "#F9D48B", "accent": "#FF8A65", "ink": "#23313F" },
+      "decor": [{ "type": "sun", "x": 12, "y": 20, "scale": 0.8 }],
+      "characters": [
+        { "characterId": "tico", "x": 50, "y": 66, "scale": 1, "facing": 1 },
+        { "characterId": "lulu", "x": 80, "y": 68, "scale": 0.7, "facing": -1 }
+      ],
+      "beats": [
+        { "characterId": "tico", "skill": "tremer-susto", "start": 0.5, "duration": 1.2 },
+        { "characterId": "tico", "skill": "girar-celebrando", "start": 2.5, "duration": 1.2 },
+        { "characterId": "lulu", "skill": "sumir", "start": 3.4, "duration": 0.6 }
+      ],
+      "dialogue": [
+        { "characterId": "tico", "start": 0.4, "duration": 2.0, "text": "Uau! A água está subindo pelo mar!" },
+        { "characterId": "lulu", "start": 2.5, "duration": 1.4, "text": "Calma, Tico. É só o sol aquecendo a água." }
+      ]
+    }
+  ]
+}

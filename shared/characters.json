@@ -1,0 +1,68 @@
+[
+  {
+    "id": "nuvi",
+    "name": "Nuvi",
+    "species": "nuvem",
+    "shape": "cloud",
+    "color": "#BFE3FF",
+    "accent": "#7FB8E8",
+    "accessory": "chapeu",
+    "personality": "curiosa, gentil e sempre pronta a perguntar 'por quê?'",
+    "voice": "voz suave e animada, frases curtas"
+  },
+  {
+    "id": "doris",
+    "name": "Dóris",
+    "species": "caracol",
+    "shape": "snail",
+    "color": "#FFD166",
+    "accent": "#EF8354",
+    "accessory": "oculos",
+    "personality": "calma, paciente e sábia; anda devagar e observa tudo",
+    "voice": "voz calma e pausada"
+  },
+  {
+    "id": "tico",
+    "name": "Tico",
+    "species": "tatu-bolinha",
+    "shape": "ball",
+    "color": "#A7D8A0",
+    "accent": "#4C9F70",
+    "accessory": "laco",
+    "personality": "brincalhão e corajoso; acha que tudo é uma aventura",
+    "voice": "voz animada e um pouco esganiçada"
+  },
+  {
+    "id": "lulu",
+    "name": "Lulu",
+    "species": "lagarta",
+    "shape": "caterpillar",
+    "color": "#F7A8C4",
+    "accent": "#C84B7E",
+    "accessory": "none",
+    "personality": "organizada e prestativa; ajuda os amigos a planejar",
+    "voice": "voz doce e firme"
+  },
+  {
+    "id": "bento",
+    "name": "Bento",
+    "species": "estrela-do-mar",
+    "shape": "star",
+    "color": "#FFE066",
+    "accent": "#F4A300",
+    "accessory": "none",
+    "personality": "otimista e engraçado; faz piadas simples e sorri muito",
+    "voice": "voz grave e divertida"
+  },
+  {
+    "id": "zuza",
+    "name": "Zuza",
+    "species": "coruja",
+    "shape": "owl",
+    "color": "#C9B6F2",
+    "accent": "#7A5CC2",
+    "accessory": "oculos",
+    "personality": "estudiosa e tranquila; gosta de explicar com calma",
+    "voice": "voz sussurrada e carinhosa"
+  }
+]

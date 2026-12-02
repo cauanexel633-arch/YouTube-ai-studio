@@ -1,0 +1,79 @@
+[
+  {
+    "id": "pular-feliz",
+    "name": "Pular feliz",
+    "kind": "bounce",
+    "description": "Pula repetidamente de alegria. Use para comemorar ou quando algo legal acontece.",
+    "defaults": { "height": 8, "freq": 2 }
+  },
+  {
+    "id": "balanco-suave",
+    "name": "Balanço suave",
+    "kind": "sway",
+    "description": "Balança devagar de um lado para o outro. Bom para momentos calmos e pensativos.",
+    "defaults": { "amp": 6, "freq": 0.5 }
+  },
+  {
+    "id": "dar-tchau",
+    "name": "Dar tchau",
+    "kind": "sway",
+    "description": "Balança rápido como quem acena. Use para cumprimentar ou despedir-se.",
+    "defaults": { "amp": 12, "freq": 2 }
+  },
+  {
+    "id": "girar-celebrando",
+    "name": "Girar celebrando",
+    "kind": "spin",
+    "description": "Dá uma volta completa de alegria.",
+    "defaults": {}
+  },
+  {
+    "id": "tremer-susto",
+    "name": "Tremer de susto",
+    "kind": "shake",
+    "description": "Treme de susto ou surpresa, e depois se acalma.",
+    "defaults": { "amp": 8 }
+  },
+  {
+    "id": "falar",
+    "name": "Falar",
+    "kind": "talk",
+    "description": "Movimenta a boca enquanto fala. Use em janelas de diálogo.",
+    "defaults": {}
+  },
+  {
+    "id": "respirar",
+    "name": "Respirar",
+    "kind": "idle",
+    "description": "Respiração leve e contínua quando o personagem está parado.",
+    "defaults": {}
+  },
+  {
+    "id": "aparecer",
+    "name": "Aparecer",
+    "kind": "fade-in",
+    "description": "Surge na cena a partir do momento indicado.",
+    "defaults": {}
+  },
+  {
+    "id": "sumir",
+    "name": "Sumir",
+    "kind": "fade-out",
+    "description": "Desaparece da cena a partir do momento indicado.",
+    "defaults": {}
+  },
+  {
+    "id": "deslizar",
+    "name": "Deslizar",
+    "kind": "slide",
+    "description": "Desliza até outro ponto da cena (exige 'to' com x e y em porcentagem).",
+    "defaults": {}
+  },
+  {
+    "id": "caminhar",
+    "name": "Caminhar",
+    "kind": "walk",
+    "description": "Caminha com balanço e pequenos saltos até outro ponto (exige 'to').",
+    "defaults": {}
+  }
+]
