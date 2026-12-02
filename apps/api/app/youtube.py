@@ -1,4 +1,5 @@
 import os, tempfile
+from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile, File, Form, Header
 from cryptography.fernet import Fernet
 from google_auth_oauthlib.flow import Flow
@@ -8,7 +9,7 @@ from googleapiclient.http import MediaFileUpload
 from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
-from .models import YouTubeChannel
+from .models import YouTubeChannel, Episode, EpisodeReview
 router=APIRouter(prefix="/api/youtube",tags=["youtube"])
 SCOPES=["https://www.googleapis.com/auth/youtube.upload","https://www.googleapis.com/auth/youtube.readonly"]
 def _flow(state=None):
@@ -38,7 +39,7 @@ async def oauth_callback(request:Request,state:str,code:str):
         if row is None: row=YouTubeChannel(channel_id=item["id"],channel_title=item["snippet"]["title"],encrypted_refresh_token=encrypted); db.add(row)
         else: row.channel_title=item["snippet"]["title"]; row.encrypted_refresh_token=encrypted
         await db.commit()
-    response=Response(content='YouTube conectado. Você pode fechar esta janela.',media_type="text/plain")
+    response=Response(content="YouTube conectado. Você pode fechar esta janela.",media_type="text/plain")
     response.delete_cookie("yt_oauth_state"); return response
 @router.get("/channels")
 async def channels():
@@ -46,16 +47,20 @@ async def channels():
         rows=(await db.execute(select(YouTubeChannel))).scalars().all()
         return [{"id":str(x.id),"channel_id":x.channel_id,"title":x.channel_title} for x in rows]
 @router.post("/upload")
-async def upload(file:UploadFile=File(...),title:str=Form(...),description:str=Form(""),channel_id:str=Form(...),made_for_kids:bool=Form(True),x_studio_admin_token:str|None=Header(default=None)):
+async def upload(episode_id:UUID=Form(...),file:UploadFile=File(...),title:str=Form(...),description:str=Form(""),channel_id:str=Form(...),x_studio_admin_token:str|None=Header(default=None)):
     if not settings.app_secret or x_studio_admin_token!=settings.app_secret: raise HTTPException(401,"Admin token inválido")
     if not file.content_type or not file.content_type.startswith("video/"): raise HTTPException(400,"Envie um arquivo de vídeo")
     async with SessionLocal() as db:
+        episode=await db.get(Episode,episode_id)
+        review=(await db.execute(select(EpisodeReview).where(EpisodeReview.episode_id==episode_id))).scalar_one_or_none()
+        if not episode or not review or not review.passed or review.approved_at is None or review.checks.get("human_final_approval") is not True:
+            raise HTTPException(409,"Upload bloqueado: aprovação humana, auditoria e evidências de direitos são obrigatórias.")
         row=(await db.execute(select(YouTubeChannel).where(YouTubeChannel.channel_id==channel_id))).scalar_one_or_none()
         if row is None or not row.encrypted_refresh_token: raise HTTPException(404,"Canal não conectado")
+        made_for_kids=episode.made_for_kids
         refresh=_cipher().decrypt(row.encrypted_refresh_token.encode()).decode()
     creds=Credentials(None,refresh_token=refresh,token_uri="https://oauth2.googleapis.com/token",client_id=settings.google_client_id,client_secret=settings.google_client_secret,scopes=SCOPES)
-    suffix=os.path.splitext(file.filename or "episode.mp4")[1] or ".mp4"
-    path=None
+    suffix=os.path.splitext(file.filename or "episode.mp4")[1] or ".mp4"; path=None
     try:
         with tempfile.NamedTemporaryFile(delete=False,suffix=suffix) as tmp:
             path=tmp.name
